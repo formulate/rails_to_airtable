@@ -158,4 +158,44 @@ RSpec.describe RailsAirtableSync::Sync::Engine do
       expect(result.error).to be_a(RailsAirtableSync::RateLimitError)
     end
   end
+
+  describe "#sync_model – schema reconciliation creates a missing field" do
+    let(:meta_url) { "https://api.airtable.com/v0/meta/bases/appTEST/tables" }
+    let(:engine) do
+      described_class.new(
+        client:          RailsAirtableSync::Api::Client.new(RailsAirtableSync.configuration),
+        config:          RailsAirtableSync.configuration,
+        instrumentation: instrumentation
+      )
+    end
+
+    before do
+      RailsAirtableSync.configure { |c| c.auto_manage_schema = true }
+      TestCustomer.delete_all
+      fields = [
+        { "id" => "fld1", "name" => "Rails ID",   "type" => "number" },
+        { "id" => "fld2", "name" => "Email",      "type" => "email" },
+        { "id" => "fld3", "name" => "Subscribed", "type" => "checkbox" },
+        { "id" => "fld4", "name" => "Joined",     "type" => "dateTime" }
+      ]
+      stub_request(:get, meta_url).to_return(
+        status:  200,
+        headers: { "Content-Type" => "application/json" },
+        body:    JSON.generate(tables: [{ id: "tbl123", name: "Customers", fields: fields }])
+      )
+      stub_request(:post, "#{meta_url}/tbl123/fields").to_return(
+        status:  200,
+        headers: { "Content-Type" => "application/json" },
+        body:    JSON.generate(id: "fld5", name: "Full Name", type: "singleLineText")
+      )
+    end
+
+    it "posts the missing field to the metadata API before syncing records" do
+      expect { engine.sync_model(TestCustomer) }.not_to raise_error
+      expect(
+        a_request(:post, "#{meta_url}/tbl123/fields")
+          .with(body: { name: "Full Name", type: "singleLineText" })
+      ).to have_been_made.once
+    end
+  end
 end

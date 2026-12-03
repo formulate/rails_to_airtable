@@ -40,12 +40,16 @@ module RailsAirtableSync
         remote_table = @inspector.find_table(table_name)
         table_outcome = reconcile_table(remote_table, table_name, model_config)
 
-        if table_outcome == :failed
-          blocking_issues << "Could not create or find table '#{table_name}'"
+        if %i[failed blocked].include?(table_outcome)
+          blocking_issues << if table_outcome == :blocked
+                               "Table '#{table_name}' is missing and auto_create_tables is disabled"
+                             else
+                               "Could not create or find table '#{table_name}'"
+                             end
           return Result.new(
             table_name:      table_name,
             field_outcomes:  {},
-            table_outcome:   :failed,
+            table_outcome:   table_outcome,
             blocking_issues: blocking_issues
           )
         end
@@ -147,7 +151,7 @@ module RailsAirtableSync
           return { status: :blocked, reason: msg }
         end
 
-        definition = TypeSystem::AirtableTypeMap.field_definition(mapping)
+        definition = TypeSystem.field_definition(mapping)
         @executor.create_field(remote_table.id, definition)
         @instrumentation.emit("airtable_sync.schema_change_applied",
                               table: table_name, field: mapping.airtable_field,
@@ -208,7 +212,7 @@ module RailsAirtableSync
                                  { name: "#{remote_field.name}_deprecated_#{Time.now.to_i}" })
         end
 
-        definition = TypeSystem::AirtableTypeMap.field_definition(mapping)
+        definition = TypeSystem.field_definition(mapping)
         @executor.create_field(remote_table.id, definition)
         @instrumentation.emit("airtable_sync.schema_change_applied",
                               table: table_name, field: mapping.airtable_field,

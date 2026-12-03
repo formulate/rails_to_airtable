@@ -80,6 +80,13 @@ RSpec.describe RailsAirtableSync::Schema::Reconciler do
       expect(result.field_outcomes["Full Name"][:status]).to eq :created
     end
 
+    it "sends the mapped field definition to the Airtable metadata API" do
+      expect(client).to receive(:create_field)
+        .with("tbl123", { name: "Full Name", type: "singleLineText" })
+        .and_return({})
+      build_reconciler.reconcile(model_config)
+    end
+
     it "returns :blocked when auto_create_fields is false" do
       result = build_reconciler(auto_create_fields: false).reconcile(model_config)
       expect(result.field_outcomes["Full Name"][:status]).to eq :blocked
@@ -117,6 +124,14 @@ RSpec.describe RailsAirtableSync::Schema::Reconciler do
       result = build_reconciler(auto_create_tables: false).reconcile(model_config)
       expect(result.table_outcome).to eq :blocked
     end
+
+    it "does not try to create fields on the missing table when auto_create_tables is false" do
+      expect(client).not_to receive(:create_field)
+      result = build_reconciler(auto_create_tables: false).reconcile(model_config)
+      expect(result.ok?).to be false
+      expect(result.field_outcomes).to be_empty
+      expect(result.blocking_issues.first).to include("auto_create_tables is disabled")
+    end
   end
 
   describe "when a field has an incompatible type" do
@@ -144,6 +159,15 @@ RSpec.describe RailsAirtableSync::Schema::Reconciler do
     it "raises SchemaConflictError when conflict_policy is :fail" do
       expect { build_reconciler(conflict_policy: :fail).reconcile(model_config) }
         .to raise_error(RailsAirtableSync::SchemaConflictError)
+    end
+
+    it "creates a replacement field when destructive changes are allowed with :replace" do
+      expect(client).to receive(:create_field)
+        .with("tbl123", { name: "Email", type: "email" })
+        .and_return({})
+      result = build_reconciler(allow_destructive: true, conflict_policy: :replace)
+               .reconcile(model_config)
+      expect(result.field_outcomes["Email"][:status]).to eq :created
     end
   end
 end
